@@ -1,0 +1,368 @@
+@page "/profile"
+@attribute [Authorize]
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Профиль — RentHub Pro</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Профиль</h1>
+        <p class="subtitle">@_roleRu</p>
+    </div>
+</div>
+
+@if (_user is null)
+{
+    <div class="loading"><p>Загрузка…</p></div>
+}
+else if (_isAdmin)
+{
+    <div class="card" style="max-width:620px;">
+        <h3 class="card-title">Учётная запись администратора</h3>
+        <p class="muted">Профиль администратора не редактируется. Управление системой доступно в панели.</p>
+        <a class="btn btn-primary" href="/admin">Перейти в панель администратора</a>
+    </div>
+
+    <div class="card" style="max-width:620px;">
+        <h3 class="card-title">Оформление</h3>
+        <button class="btn btn-outline" type="button" onclick="rentHubTheme.toggle()">🌓 Переключить тему</button>
+    </div>
+}
+else
+{
+    <div class="card" style="max-width:620px;">
+        <h3 class="card-title">Фото профиля</h3>
+
+        @if (!string.IsNullOrEmpty(_avatarMsg))
+        {
+            <div class="alert @(_avatarErr ? "alert-error" : "alert-success")">@_avatarMsg</div>
+        }
+
+        <div style="display:flex; align-items:center; gap:1.1rem;">
+            @if (!string.IsNullOrEmpty(_user.AvatarPath))
+            {
+                <img class="avatar avatar-img avatar-lg" src="@_user.AvatarPath" alt="avatar" />
+            }
+            else
+            {
+                <div class="avatar avatar-lg">@Initials()</div>
+            }
+            <div>
+                <form method="post" action="/profile/avatar" enctype="multipart/form-data">
+                    <AntiforgeryToken />
+                    <input type="file" name="avatar" accept="image/*" class="form-control" style="margin-bottom:.5rem;" />
+                    <button class="btn btn-outline btn-sm" type="submit">Загрузить фото</button>
+                </form>
+                @if (!string.IsNullOrEmpty(_user.AvatarPath))
+                {
+                    <form method="post" action="/profile/avatar/remove" style="margin-top:.45rem;">
+                        <AntiforgeryToken />
+                        <button class="btn btn-ghost btn-sm" type="submit">Удалить фото</button>
+                    </form>
+                }
+                <div class="form-hint" style="margin-top:.45rem;">JPG, PNG, WebP или GIF до 2 МБ.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card" style="max-width:620px;">
+        <h3 class="card-title">Личные данные</h3>
+
+        @if (!string.IsNullOrEmpty(_profileMsg))
+        {
+            <div class="alert @(_profileErr ? "alert-error" : "alert-success")">@_profileMsg</div>
+        }
+
+        <EditForm Model="ProfileInput" FormName="profile" method="post" OnValidSubmit="SaveProfileAsync">
+            <DataAnnotationsValidator />
+            <div class="form-group">
+                <label>ФИО (для договоров и счетов)</label>
+                <InputText class="form-control" @bind-Value="ProfileInput!.FullName" />
+                <ValidationMessage For="() => ProfileInput!.FullName" />
+            </div>
+            <div class="form-group">
+                <label>Никнейм (отображается на сайте)</label>
+                <InputText class="form-control" @bind-Value="ProfileInput!.DisplayName" placeholder="Если пусто — показывается ФИО" />
+            </div>
+            <div class="form-group">
+                <label>Телефон (формат +375)</label>
+                <InputText class="form-control" @bind-Value="ProfileInput!.Phone" />
+            </div>
+            <div class="form-group">
+                <label>E-mail</label>
+                <InputText class="form-control" @bind-Value="ProfileInput!.Email" />
+            </div>
+
+            @if (_isLandlord)
+            {
+                <hr class="divider" />
+                <div class="form-group">
+                    <label>Кем вы являетесь</label>
+                    <InputSelect id="profile-entity-select" class="form-select" @bind-Value="ProfileInput!.EntityType">
+                        @foreach (var t in Enum.GetValues<LandlordEntityType>())
+                        {
+                            <option value="@t">@t.Ru()</option>
+                        }
+                    </InputSelect>
+                    <div class="form-hint">Физическое лицо может сдавать только квартиры, дома и коттеджи. Реквизиты используются в договорах и счетах.</div>
+                </div>
+
+                <div id="prof-requisites" style="@RequisitesStyle">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>УНП (9 цифр)</label>
+                            <InputText class="form-control" @bind-Value="ProfileInput!.Unp" placeholder="191234567" />
+                        </div>
+                        <div class="form-group">
+                            <label>Рег. номер (необязательно)</label>
+                            <InputText class="form-control" @bind-Value="ProfileInput!.RegistrationNumber" />
+                        </div>
+                    </div>
+                </div>
+
+                <div id="prof-company" style="@CompanyStyle">
+                    <div class="form-group">
+                        <label>Наименование организации</label>
+                        <InputText class="form-control" @bind-Value="ProfileInput!.OrganizationName" placeholder="ООО «Пример»" />
+                    </div>
+                    <div class="form-group">
+                        <label>Юридический адрес</label>
+                        <InputText class="form-control" @bind-Value="ProfileInput!.LegalAddress" placeholder="г. Минск, ул. ..." />
+                    </div>
+                </div>
+            }
+
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+        </EditForm>
+    </div>
+
+    <div class="card" style="max-width:620px;">
+        <h3 class="card-title">Смена пароля</h3>
+
+        @if (!string.IsNullOrEmpty(_pwMsg))
+        {
+            <div class="alert @(_pwErr ? "alert-error" : "alert-success")">@_pwMsg</div>
+        }
+
+        <EditForm Model="PasswordInput" FormName="password" method="post" OnValidSubmit="ChangePasswordAsync">
+            <DataAnnotationsValidator />
+            <div class="form-group">
+                <label>Текущий пароль</label>
+                <InputText type="password" class="form-control" @bind-Value="PasswordInput!.CurrentPassword" />
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Новый пароль</label>
+                    <InputText type="password" class="form-control" @bind-Value="PasswordInput!.NewPassword" />
+                </div>
+                <div class="form-group">
+                    <label>Повторите новый пароль</label>
+                    <InputText type="password" class="form-control" @bind-Value="PasswordInput!.ConfirmPassword" />
+                </div>
+            </div>
+            <button class="btn btn-primary" type="submit">Изменить пароль</button>
+        </EditForm>
+    </div>
+
+    <div class="card" style="max-width:620px;">
+        <h3 class="card-title">Оформление</h3>
+        <button class="btn btn-outline" type="button" onclick="rentHubTheme.toggle()">🌓 Переключить тему</button>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromForm(FormName = "profile")] private ProfileModel? ProfileInput { get; set; }
+    [SupplyParameterFromForm(FormName = "password")] private PasswordModel? PasswordInput { get; set; }
+    [SupplyParameterFromQuery(Name = "updated")] private string? Updated { get; set; }
+    [SupplyParameterFromQuery(Name = "pw")] private string? PwChanged { get; set; }
+    [SupplyParameterFromQuery(Name = "avatar")] private string? AvatarResult { get; set; }
+
+    private ApplicationUser? _user;
+    private bool _isAdmin;
+    private bool _isLandlord;
+    private string _roleRu = "";
+
+    private string? _profileMsg;
+    private bool _profileErr;
+    private string? _pwMsg;
+    private bool _pwErr;
+    private string? _avatarMsg;
+    private bool _avatarErr;
+
+    private string? RequisitesStyle =>
+        ProfileInput?.EntityType != LandlordEntityType.Individual ? null : "display:none";
+    private string? CompanyStyle =>
+        ProfileInput?.EntityType == LandlordEntityType.LegalEntity ? null : "display:none";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Auth.GetAuthenticationStateAsync();
+        _user = await UserManager.GetUserAsync(state.User);
+        if (_user is null) return;
+
+        var roles = await UserManager.GetRolesAsync(_user);
+        _isAdmin = roles.Contains(Roles.Admin);
+        _isLandlord = roles.Contains(Roles.Landlord);
+        _roleRu = roles.FirstOrDefault() switch
+        {
+            Roles.Admin => "Администратор",
+            Roles.Landlord => "Арендодатель",
+            Roles.Tenant => "Арендатор",
+            _ => "Пользователь"
+        };
+
+        ProfileInput ??= new ProfileModel
+        {
+            FullName = _user.FullName,
+            DisplayName = _user.DisplayName,
+            Phone = _user.PhoneNumber ?? "",
+            Email = _user.Email,
+            EntityType = _user.EntityType,
+            Unp = _user.Unp,
+            RegistrationNumber = _user.RegistrationNumber,
+            OrganizationName = _user.OrganizationName,
+            LegalAddress = _user.LegalAddress
+        };
+        PasswordInput ??= new PasswordModel();
+
+        if (Updated == "1") { _profileErr = false; _profileMsg = "Данные сохранены."; }
+        if (PwChanged == "1") { _pwErr = false; _pwMsg = "Пароль изменён."; }
+
+        (_avatarErr, _avatarMsg) = AvatarResult switch
+        {
+            "1" => (false, "Фото профиля обновлено."),
+            "removed" => (false, "Фото удалено."),
+            "big" => (true, "Файл слишком большой (максимум 2 МБ)."),
+            "type" => (true, "Допустимы только изображения: JPG, PNG, WebP, GIF."),
+            "err" => (true, "Не удалось загрузить фото."),
+            _ => (false, (string?)null)
+        };
+    }
+
+    private string Initials()
+    {
+        var name = _user?.ShownName ?? "";
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return "?";
+        if (parts.Length == 1) return parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}";
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        if (_user is null || ProfileInput is null) return;
+
+        var phone = PhoneNumberValidator.Normalize(ProfileInput.Phone);
+        if (!PhoneNumberValidator.IsValid(phone))
+        {
+            _profileErr = true;
+            _profileMsg = "Телефон должен быть в формате +375 (например, +375291234567).";
+            return;
+        }
+
+        if (_isLandlord && ProfileInput.EntityType != LandlordEntityType.Individual)
+        {
+            var unp = (ProfileInput.Unp ?? "").Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(unp, @"^\d{9}$"))
+            {
+                _profileErr = true;
+                _profileMsg = "УНП должен состоять из 9 цифр.";
+                return;
+            }
+            ProfileInput.Unp = unp;
+        }
+
+        if (_isLandlord && ProfileInput.EntityType == LandlordEntityType.LegalEntity &&
+            string.IsNullOrWhiteSpace(ProfileInput.OrganizationName))
+        {
+            _profileErr = true;
+            _profileMsg = "Укажите наименование организации.";
+            return;
+        }
+
+        _user.FullName = ProfileInput.FullName.Trim();
+        _user.DisplayName = string.IsNullOrWhiteSpace(ProfileInput.DisplayName) ? null : ProfileInput.DisplayName.Trim();
+        _user.PhoneNumber = phone;
+        _user.Email = string.IsNullOrWhiteSpace(ProfileInput.Email) ? null : ProfileInput.Email.Trim();
+
+        if (_isLandlord)
+        {
+            _user.EntityType = ProfileInput.EntityType;
+            var individual = ProfileInput.EntityType == LandlordEntityType.Individual;
+            _user.Unp = individual ? null : ProfileInput.Unp;
+            _user.RegistrationNumber = individual
+                ? null
+                : (string.IsNullOrWhiteSpace(ProfileInput.RegistrationNumber) ? null : ProfileInput.RegistrationNumber.Trim());
+            _user.OrganizationName = ProfileInput.EntityType == LandlordEntityType.LegalEntity
+                ? ProfileInput.OrganizationName!.Trim()
+                : null;
+            _user.LegalAddress = ProfileInput.EntityType == LandlordEntityType.LegalEntity
+                ? (string.IsNullOrWhiteSpace(ProfileInput.LegalAddress) ? null : ProfileInput.LegalAddress.Trim())
+                : null;
+        }
+
+        var result = await UserManager.UpdateAsync(_user);
+        if (!result.Succeeded)
+        {
+            _profileErr = true;
+            _profileMsg = string.Join(" ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        await SignInManager.RefreshSignInAsync(_user);
+        Navigation.NavigateTo("/profile?updated=1");
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        if (_user is null || PasswordInput is null) return;
+
+        if (PasswordInput.NewPassword.Length < 6) { _pwErr = true; _pwMsg = "Новый пароль слишком короткий (минимум 6 символов)."; return; }
+        if (PasswordInput.NewPassword != PasswordInput.ConfirmPassword) { _pwErr = true; _pwMsg = "Новые пароли не совпадают."; return; }
+
+        var result = await UserManager.ChangePasswordAsync(_user, PasswordInput.CurrentPassword, PasswordInput.NewPassword);
+        if (!result.Succeeded)
+        {
+            _pwErr = true;
+            _pwMsg = string.Join(" ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        await SignInManager.RefreshSignInAsync(_user);
+        Navigation.NavigateTo("/profile?pw=1");
+    }
+
+    public class ProfileModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Укажите ФИО")]
+        [System.ComponentModel.DataAnnotations.StringLength(150)]
+        public string FullName { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.StringLength(100)]
+        public string? DisplayName { get; set; }
+
+        public string Phone { get; set; } = string.Empty;
+
+        public string? Email { get; set; }
+
+        public LandlordEntityType EntityType { get; set; } = LandlordEntityType.Individual;
+
+        public string? Unp { get; set; }
+
+        public string? RegistrationNumber { get; set; }
+
+        public string? OrganizationName { get; set; }
+
+        public string? LegalAddress { get; set; }
+    }
+
+    public class PasswordModel
+    {
+        public string CurrentPassword { get; set; } = string.Empty;
+        public string NewPassword { get; set; } = string.Empty;
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}
